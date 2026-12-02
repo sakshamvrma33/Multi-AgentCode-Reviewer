@@ -9,3 +9,6 @@
  * export { TEST_COVERAGE_ANALYZER_PROMPT } from './test-coverage-analyzer.prompt';
  * export { REFACTORING_SUGGESTER_PROMPT } from './refactoring-suggester.prompt';
  */
+export { codeQualityAnalyzerPrompt } from './code-quality-analyzer.prompt';
+export { testCoverageAnalyzerPrompt } from './test-coverage-analyzer.prompt';
+export { refactoringSuggesterPrompt } from './refactoring-suggester.prompt';
