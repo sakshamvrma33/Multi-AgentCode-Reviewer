@@ -10,6 +10,7 @@ export const testCoverageAnalyzer: AgentDefinition = {
   tools: [
     'Read',
     'Glob',
-    'Grep'
+    'Grep',
+    'Skill'
   ]
 };

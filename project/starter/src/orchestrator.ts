@@ -3,6 +3,10 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { codeQualityAnalyzer, testCoverageAnalyzer, refactoringSuggester } from './agents/index.js';
 import { buildOrchestratorPrompt } from './prompts/orchestrator.prompt.js';
 import { ReviewReport, ReviewReportSchema, ReviewReportJSONSchema } from './types/index.js';
+import { mcpServersConfig } from './config/mcp.config.js';
+import { buildSdkEnv } from './utils/sdk-env.js';
+import { withRetry, withTimeout } from './utils/error-handler.js';
+import { withRateLimit, globalRateLimiter } from './utils/rate-limiter.js';
 
 /**
  * Orchestrator configuration options
@@ -41,27 +45,62 @@ export class CodeReviewOrchestrator {
       const prompt = buildOrchestratorPrompt(owner, repo, prNumber);
 
       // Configure and invoke the query function with structured output
-      const response = query({
-        prompt,
-        options: {
-          model: this.model,
-          agents: {
-            codeQualityAnalyzer,
-            testCoverageAnalyzer,
-            refactoringSuggester
-          },
-          tools: ['Task', 'Read', 'Glob', 'Grep'],
-          maxTurns: 25,
-          outputFormat: {
-            type: 'json_schema',
-            schema: {
-              name: 'review_report',
-              schema: ReviewReportJSONSchema as Record<string, unknown>,
-              strict: true
-            }
-          }
-        }
-      });
+      // This is wrapped in rate limiting, retry, and timeout for resilience
+      const response = await withRateLimit(
+        globalRateLimiter,
+        () => withRetry(
+          () => withTimeout(
+            () => query({
+              prompt,
+              options: {
+                model: this.model,
+                agents: {
+                  codeQualityAnalyzer,
+                  testCoverageAnalyzer,
+                  refactoringSuggester
+                },
+                mcpServers: mcpServersConfig,
+                tools: [
+                  'Task',
+                  'Read',
+                  'Glob',
+                  'Grep',
+                  'Skill',
+                  'mcp__github__get_pull_request_files',
+                  'mcp__github__list_files_in_tree',
+                  'mcp__github__get_file_contents'
+                ],
+                allowedTools: [
+                  'Task',
+                  'Read',
+                  'Glob',
+                  'Grep',
+                  'Skill',
+                  'mcp__github__get_pull_request_files',
+                  'mcp__github__list_files_in_tree',
+                  'mcp__github__get_file_contents'
+                ],
+                settingSources: ['project'],
+                maxTurns: 25,
+                env: buildSdkEnv(),
+                outputFormat: {
+                  type: 'json_schema',
+                  schema: {
+                    name: 'review_report',
+                    schema: ReviewReportJSONSchema as Record<string, unknown>,
+                    strict: true
+                  }
+                }
+              }
+            }),
+            60000, // 60 second timeout
+            'Orchestrator query timed out after 60 seconds'
+          ),
+          3, // 3 retries
+          1000 // 1 second initial backoff
+        ),
+        5000 // 5000 tokens estimated
+      );
 
       // Iterate through the async iterable response to get the final result
       let finalResult: unknown = null;
