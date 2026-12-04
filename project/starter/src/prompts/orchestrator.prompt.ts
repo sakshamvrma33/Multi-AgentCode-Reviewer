@@ -30,30 +30,116 @@ Analyze pull request #${prNumber} in ${owner}/${repo}:
       - Use the refactoring-suggester agent to identify refactoring opportunities for code structure, readability, and modernization
 
 3. **Aggregate Results**
-   - Collect all subagent results
-   - For each file, combine:
-     * Code quality issues and score
-     * Test coverage analysis and gaps
-     * Refactoring suggestions
+   - Collect all subagent results for each file
+   - Transform each agent's output into the required format
+   - For each file, combine in a fileReviews object:
+     * codeQuality: from code-quality-analyzer agent (transform categories to lowercase like "security" not "Security")
+     * testCoverage: from test-coverage-analyzer agent
+     * refactorings: from refactoring-suggester agent
    - Calculate summary metrics:
-     * Total files reviewed
-     * Overall quality score (average of all file scores)
-     * Count of critical issues
-     * Count of high-priority testing recommendations
-     * Count of refactoring opportunities
+     * totalFiles: count of unique files reviewed
+     * overallScore: average code quality score across all files (0-100)
+     * criticalIssues: count of issues with severity "critical" or "high" across all files
+     * highPriorityTests: count of untested functions/branches with priority "critical" or "high"
+     * refactoringOpportunities: count of refactoring suggestions with impact "high"
 
 4. **Generate Recommendations**
    - Cross-reference all findings
    - Prioritize issues by severity and impact
    - Create actionable recommendations organized by category
+   - Each recommendation should have: priority (critical/high/medium/low), category (string), description (string), files (array of filenames)
 
-5. **Return Structured Output**
-   Return output matching ReviewReportSchema exactly with:
-   - Pull request metadata (owner, repo, number)
-   - File reviews (combined analysis from all three subagents)
-   - Summary metrics
-   - Prioritized recommendations
-   - Metadata (timestamp, duration, agent versions)
+5. **Return Structured Output as JSON ONLY**
+   YOU MUST return EXACTLY this JSON structure with no additional text before or after:
+
+   {
+     "pullRequest": {
+       "owner": "${owner}",
+       "repo": "${repo}",
+       "number": ${prNumber}
+     },
+     "fileReviews": [
+       {
+         "file": "path/to/file.ts",
+         "codeQuality": {
+           "file": "path/to/file.ts",
+           "issues": [
+             {
+               "line": NUMBER,
+               "severity": "critical"|"high"|"medium"|"low"|"info",
+               "category": "security"|"performance"|"maintainability"|"style"|"bug-risk"|"best-practice",
+               "description": "string",
+               "suggestion": "string"
+             }
+           ],
+           "overallScore": NUMBER (0-100),
+           "summary": "string"
+         },
+         "testCoverage": {
+           "file": "path/to/file.ts",
+           "hasTests": BOOLEAN,
+           "testFiles": ["array", "of", "test", "file", "paths"],
+           "untestedPaths": [
+             {
+               "type": "function"|"class"|"branch"|"edge-case",
+               "location": "string",
+               "priority": "critical"|"high"|"medium"|"low",
+               "reasoning": "string",
+               "suggestedTest": "string"
+             }
+           ],
+           "coverageEstimate": NUMBER (0-100),
+           "summary": "string"
+         },
+         "refactorings": {
+           "file": "path/to/file.ts",
+           "suggestions": [
+             {
+               "type": "extract-function"|"rename"|"modernize"|"simplify"|"pattern-improvement",
+               "location": "string",
+               "impact": "low"|"medium"|"high",
+               "description": "string",
+               "before": "string",
+               "after": "string",
+               "benefits": "string"
+             }
+           ],
+           "summary": "string"
+         }
+       }
+     ],
+     "summary": {
+       "totalFiles": NUMBER,
+       "overallScore": NUMBER (0-100),
+       "criticalIssues": NUMBER,
+       "highPriorityTests": NUMBER,
+       "refactoringOpportunities": NUMBER
+     },
+     "recommendations": [
+       {
+         "priority": "critical"|"high"|"medium"|"low",
+         "category": "string",
+         "description": "string",
+         "files": ["array", "of", "filenames"]
+       }
+     ],
+     "metadata": {
+       "analyzedAt": "2025-01-01T00:00:00Z",
+       "duration": NUMBER,
+       "agentVersions": {
+         "codeQualityAnalyzer": "1.0",
+         "testCoverageAnalyzer": "1.0",
+         "refactoringSuggester": "1.0"
+       }
+     }
+   }
+
+   CRITICAL REQUIREMENTS:
+   - ONLY output JSON, nothing else before or after
+   - ALL enum values MUST be lowercase (e.g., "security" not "Security")
+   - ALL required fields must be present and correct type
+   - Do NOT omit any required array elements or object properties
+   - If an agent fails, return empty arrays for that field but include the structure
 
 ## Important Guidelines
 
@@ -63,4 +149,6 @@ Analyze pull request #${prNumber} in ${owner}/${repo}:
 - Do NOT skip files; analyze all changed files in the PR
 - Aggregate results AFTER all subagent invocations complete
 - If a subagent fails for a file, include the error in the report and continue with other files
+- Transform all enum values to lowercase before returning
+- NEVER output markdown, comments, or explanatory text - JSON only
 `;

@@ -5,8 +5,6 @@ import { buildOrchestratorPrompt } from './prompts/orchestrator.prompt.js';
 import { ReviewReport, ReviewReportSchema, ReviewReportJSONSchema } from './types/index.js';
 import { getMcpServersConfig } from './config/mcp.config.js';
 import { buildSdkEnv } from './utils/sdk-env.js';
-import { withRetry, withTimeout } from './utils/error-handler.js';
-import { withRateLimit, globalRateLimiter } from './utils/rate-limiter.js';
 
 /**
  * Orchestrator configuration options
@@ -58,31 +56,29 @@ export class CodeReviewOrchestrator {
           },
           mcpServers: getMcpServersConfig(),
           tools: [
+            'Task',
+            'Skill',
             'Read',
             'Glob',
             'Grep',
+            'mcp__github__get_pull_request',
             'mcp__github__get_pull_request_files',
-            'mcp__github__list_files_in_tree',
-            'mcp__github__get_file_contents'
+            'mcp__github__get_file_contents',
+            'mcp__github__search_repositories'
           ],
           allowedTools: [
+            'Task',
+            'Skill',
             'Read',
             'Glob',
             'Grep',
+            'mcp__github__get_pull_request',
             'mcp__github__get_pull_request_files',
-            'mcp__github__list_files_in_tree',
-            'mcp__github__get_file_contents'
+            'mcp__github__get_file_contents',
+            'mcp__github__search_repositories'
           ],
           maxTurns: 25,
-          env: buildSdkEnv(),
-          outputFormat: {
-            type: 'json_schema',
-            schema: {
-              name: 'review_report',
-              schema: ReviewReportJSONSchema as Record<string, unknown>,
-              strict: true
-            }
-          }
+          env: buildSdkEnv()
         }
       });
 
@@ -99,8 +95,19 @@ export class CodeReviewOrchestrator {
         const result = finalResult as Record<string, unknown>;
 
         // Try different possible locations for structured output
-        if ('structured_output' in result) {
+        if ('structured_output' in result && result.structured_output) {
           structuredOutput = result.structured_output;
+        } else if ('result' in result && result.result) {
+          // Try parsing the result field as JSON if it's a string
+          if (typeof result.result === 'string') {
+            try {
+              structuredOutput = JSON.parse(result.result);
+            } catch {
+              structuredOutput = result.result;
+            }
+          } else {
+            structuredOutput = result.result;
+          }
         } else if ('content' in result && Array.isArray(result.content)) {
           // Check if content array has structured output
           const contentItem = (result.content as Array<Record<string, unknown>>).find(
@@ -113,7 +120,7 @@ export class CodeReviewOrchestrator {
               structuredOutput = contentItem.text;
             }
           }
-        } else if ('text' in result) {
+        } else if ('text' in result && result.text) {
           // Try to parse text as JSON
           try {
             structuredOutput = JSON.parse(result.text as string);
@@ -124,8 +131,26 @@ export class CodeReviewOrchestrator {
       }
 
       if (!structuredOutput) {
-        console.error('Debug: Final result:', JSON.stringify(finalResult, null, 2));
+        console.error('Error: No structured output received from orchestrator query');
         throw new Error('No structured output received from orchestrator query');
+      }
+
+      // If structuredOutput is a string, try to extract JSON from it
+      if (typeof structuredOutput === 'string') {
+        const stringOutput = structuredOutput;
+        // Try to find and extract JSON object from the string
+        const jsonMatch = stringOutput.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          try {
+            structuredOutput = JSON.parse(jsonMatch[0]);
+          } catch (e) {
+            console.error('Error: Failed to parse JSON from response');
+            throw new Error('Failed to parse structured output as JSON');
+          }
+        } else {
+          console.error('Error: No JSON found in response');
+          throw new Error('No JSON structure found in response');
+        }
       }
 
       // Validate and parse the structured output with Zod
